@@ -18,7 +18,7 @@ const STATUS_FLOW = ['booked', 'checked-in', 'in-consultation', 'completed'];
 
 router.post('/auth/register', async (req, res, next) => {
   try {
-    const { name, email, password, phone } = req.body;
+    const { name, email, password, phone } = req.body || {};
     if (!password || String(password).length < 6) {
       return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
     }
@@ -36,7 +36,7 @@ router.post('/auth/register', async (req, res, next) => {
 
 router.post('/auth/login', async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
     if (!email || !password) {
       return res.status(400).json({ success: false, message: 'Email and password are required' });
     }
@@ -72,6 +72,35 @@ router.get('/doctors', async (req, res, next) => {
   }
 });
 
+router.patch('/doctors/:id', authGuard, authorize('doctor', 'admin'), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid doctor id' });
+    }
+
+    const allowedFields = ['name', 'specialization', 'consultationFee', 'isAvailable'];
+    const updates = Object.fromEntries(
+      allowedFields
+        .filter((field) => Object.prototype.hasOwnProperty.call(req.body || {}, field))
+        .map((field) => [field, req.body[field]])
+    );
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ success: false, message: 'At least one doctor field is required' });
+    }
+
+    const doctor = await Doctor.findByIdAndUpdate(req.params.id, updates, {
+      new: true,
+      runValidators: true,
+    });
+    if (!doctor) return res.status(404).json({ success: false, message: 'Doctor not found' });
+
+    cache.del(DOCTORS_CACHE_KEY);
+    return res.status(200).json({ success: true, message: 'Doctor updated successfully', data: doctor });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 router.post('/appointments', authGuard, authorize('patient', 'doctor', 'admin'), validateAppointment, async (req, res, next) => {
   try {
     const { doctorId, timeSlot, visitType } = req.body;
@@ -98,7 +127,7 @@ router.post('/appointments', authGuard, authorize('patient', 'doctor', 'admin'),
       date,
       timeSlot,
       visitType: visitType || 'in-person',
-      fee: doctor.consultationFee,
+      fee: visitType === 'video' ? Math.round(doctor.consultationFee * 0.8) : doctor.consultationFee,
       status: 'booked',
     });
     const populated = await Appointment.findById(appointment._id).populate('doctorId', 'name specialization consultationFee').populate('patientId', 'name email phone');
@@ -130,21 +159,21 @@ router.get('/appointments/my', authGuard, authorize('patient', 'doctor', 'admin'
 router.patch('/appointments/:id/status', authGuard, authorize('doctor', 'admin'), async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { status } = req.body;
+    const { status } = req.body || {};
     if (!mongoose.isValidObjectId(id)) return res.status(400).json({ success: false, message: 'Invalid appointment id' });
-    if (!STATUS_FLOW.includes(status) && status !== 'cancelled') {
-      return res.status(400).json({ success: false, message: `Invalid status. Allowed statuses: ${STATUS_FLOW.join(', ')}, cancelled` });
+    if (!STATUS_FLOW.includes(status)) {
+      return res.status(400).json({ success: false, message: `Invalid status. Allowed statuses: ${STATUS_FLOW.join(', ')}` });
     }
     const appointment = await Appointment.findById(id);
     if (!appointment) return res.status(404).json({ success: false, message: 'Appointment not found' });
 
     const currentIndex = STATUS_FLOW.indexOf(appointment.status);
     const nextIndex = STATUS_FLOW.indexOf(status);
-    if (appointment.status === 'cancelled' || appointment.status === 'completed') {
+    if (appointment.status === 'completed' || appointment.status === 'cancelled') {
       return res.status(400).json({ success: false, message: 'This appointment status cannot be changed further' });
     }
-    if (status !== 'cancelled' && nextIndex !== currentIndex + 1) {
-      return res.status(400).json({ success: false, message: `Invalid status transition. Next status must be ${STATUS_FLOW[currentIndex + 1] || 'cancelled/completed'}` });
+    if (nextIndex !== currentIndex + 1) {
+      return res.status(400).json({ success: false, message: `Invalid status transition. Next status must be ${STATUS_FLOW[currentIndex + 1]}` });
     }
     appointment.status = status;
     await appointment.save();
@@ -155,12 +184,15 @@ router.patch('/appointments/:id/status', authGuard, authorize('doctor', 'admin')
   }
 });
 
-router.patch('/appointments/:id/cancel', authGuard, async (req, res, next) => {
+router.patch('/appointments/:id/cancel', authGuard, authorize('patient'), async (req, res, next) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid appointment id' });
+    }
     const appointment = await Appointment.findById(req.params.id);
     if (!appointment) return res.status(404).json({ success: false, message: 'Appointment not found' });
     if (appointment.patientId.toString() !== req.user.id) return res.status(403).json({ success: false, message: 'You cannot cancel this appointment' });
-    if (['completed', 'cancelled'].includes(appointment.status)) return res.status(400).json({ success: false, message: 'This appointment cannot be cancelled' });
+    if (appointment.status !== 'booked') return res.status(400).json({ success: false, message: 'Only booked appointments can be cancelled' });
     appointment.status = 'cancelled';
     await appointment.save();
     return res.status(200).json({ success: true, message: 'Appointment cancelled', data: appointment });

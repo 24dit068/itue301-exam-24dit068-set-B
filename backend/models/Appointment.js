@@ -37,7 +37,16 @@ const appointmentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-appointmentSchema.index({ doctorId: 1, date: 1, timeSlot: 1 });
+appointmentSchema.index(
+  { doctorId: 1, date: 1, timeSlot: 1 },
+  {
+    name: 'active_doctor_slot_unique',
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: ['booked', 'checked-in', 'in-consultation', 'completed'] },
+    },
+  }
+);
 
 module.exports = mongoose.model('Appointment', appointmentSchema);
 module.exports.ALLOWED_SLOTS = ALLOWED_SLOTS;

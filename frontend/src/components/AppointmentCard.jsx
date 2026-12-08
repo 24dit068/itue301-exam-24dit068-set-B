@@ -26,7 +26,7 @@ const AppointmentCard = ({ appointmentNo, doctorName, date, timeSlot, visitType,
       <p style={{ marginTop: 10 }}><strong>Doctor:</strong> {doctorName}</p>
       <p><strong>Date:</strong> {formatDateDDMMYYYY(date)} | <strong>Time Slot:</strong> {timeSlot}</p>
       <p><strong>Visit Type:</strong> {visitType} | <strong>Fee:</strong> ₹{fee}</p>
-      {onCancel && !['completed', 'cancelled'].includes(status) && (
+      {onCancel && status === 'booked' && (
         <button type="button" className="cancel-button" onClick={onCancel}>Cancel Appointment</button>
       )}
     </div>

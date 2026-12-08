@@ -43,7 +43,6 @@ const DoctorPanel = () => {
           <option value="checked-in">checked-in</option>
           <option value="in-consultation">in-consultation</option>
           <option value="completed">completed</option>
-          <option value="cancelled">cancelled</option>
         </select>
         {feedback && <p className="success">{feedback}</p>}
         {error && <p className="error">{error}</p>}

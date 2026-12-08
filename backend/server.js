@@ -23,7 +23,7 @@ app.use((req, res) => {
 app.use((err, req, res, next) => {
   if (err.name === 'ValidationError') {
     const messages = Object.values(err.errors).map((e) => e.message);
-    return res.status(400).json({ success: false, message: messages.join(', '), errors: messages });
+    return res.status(400).json({ success: false, message: messages.join(', ') });
   }
   if (err.name === 'CastError') {
     return res.status(400).json({ success: false, message: `Invalid ${err.path}: ${err.value}` });
@@ -32,8 +32,12 @@ app.use((err, req, res, next) => {
     const duplicateField = Object.keys(err.keyPattern || {})[0] || 'field';
     return res.status(409).json({ success: false, message: `Duplicate value for ${duplicateField}` });
   }
-  const statusCode = err.statusCode || 500;
-  return res.status(statusCode).json({ success: false, message: err.message || 'Internal server error' });
+  const statusCode = err.statusCode || err.status || 500;
+  if (statusCode >= 500) console.error('[ERROR]', err);
+  return res.status(statusCode).json({
+    success: false,
+    message: statusCode >= 500 ? 'Internal server error' : err.message || 'Request failed',
+  });
 });
 
 app.listen(PORT, () => console.log(`[SERVER] MediSlot backend running on http://localhost:${PORT}`));

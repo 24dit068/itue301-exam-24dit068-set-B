@@ -3,17 +3,26 @@ const Appointment = require('../models/Appointment');
 const ALLOWED_SLOTS = Appointment.ALLOWED_SLOTS;
 
 const parseMidnightUTC = (dateInput) => {
-  if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
-    const [y, m, d] = dateInput.trim().split('-').map(Number);
-    return new Date(Date.UTC(y, m - 1, d));
+  const dateString = typeof dateInput === 'string' ? dateInput.trim() : null;
+  const dateParts = dateString && /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(dateString);
+  if (dateParts) {
+    const [, yearString, monthString, dayString] = dateParts;
+    const year = Number(yearString);
+    const month = Number(monthString);
+    const day = Number(dayString);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+      return null;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateString)) return date;
   }
-  const parsed = new Date(dateInput);
+  const parsed = new Date(dateString || dateInput);
   if (Number.isNaN(parsed.getTime())) return null;
   return new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate()));
 };
 
 const validateAppointment = (req, res, next) => {
-  const { doctorId, date, timeSlot, visitType } = req.body;
+  const { doctorId, date, timeSlot, visitType } = req.body || {};
   if (!doctorId || !mongoose.isValidObjectId(doctorId)) {
     return res.status(400).json({ success: false, message: 'Valid doctorId is required' });
   }
